@@ -1,4 +1,5 @@
 import { expect, fixture, oneEvent } from '@open-wc/testing';
+import sinon from 'sinon';
 import { html, TemplateResult } from 'lit';
 import {
   CellSelectionDetails,
@@ -1944,5 +1945,74 @@ describe('Scroll anchoring', () => {
       Math.abs(delta),
       `anchor cell ${anchorIndex} shifted ${delta.toFixed(1)}px in viewport`,
     ).to.be.lessThan(20);
+  });
+
+  describe('window scroll listener', () => {
+    let active: Set<unknown>;
+
+    beforeEach(() => {
+      active = new Set();
+      const add = window.addEventListener.bind(window);
+      const remove = window.removeEventListener.bind(window);
+      sinon
+        .stub(window, 'addEventListener')
+        .callsFake((type, listener, options) => {
+          if (type === 'scroll') active.add(listener);
+          add(type, listener, options);
+        });
+      sinon
+        .stub(window, 'removeEventListener')
+        .callsFake((type, listener, options) => {
+          if (type === 'scroll') active.delete(listener);
+          remove(type, listener, options);
+        });
+    });
+
+    afterEach(() => sinon.restore());
+
+    it('is removed on disconnect and added again on re-attach', async () => {
+      const el = await fixture<InfiniteScroller>(
+        html`<infinite-scroller .itemCount=${3}></infinite-scroller>`,
+      );
+      const parent = el.parentElement as HTMLElement;
+      expect(active.size).to.equal(1);
+
+      el.remove();
+      expect(active.size).to.equal(0);
+
+      parent.appendChild(el);
+      expect(active.size).to.equal(1);
+    });
+
+    it('is not added by an update that runs after removal', async () => {
+      const el = await fixture<InfiniteScroller>(
+        html`<infinite-scroller .itemCount=${3}></infinite-scroller>`,
+      );
+      const parent = el.parentElement as HTMLElement;
+
+      el.itemCount = 50;
+      el.remove();
+      await el.updateComplete;
+      expect(active.size).to.equal(0);
+
+      parent.appendChild(el);
+      expect(active.size).to.equal(1);
+    });
+
+    it('is not added when removed before the first render', async () => {
+      const parent = await fixture<HTMLDivElement>(html`<div></div>`);
+      const el = document.createElement(
+        'infinite-scroller',
+      ) as InfiniteScroller;
+      el.itemCount = 3;
+
+      parent.appendChild(el);
+      el.remove();
+      await el.updateComplete;
+      expect(active.size).to.equal(0);
+
+      parent.appendChild(el);
+      expect(active.size).to.equal(1);
+    });
   });
 });
